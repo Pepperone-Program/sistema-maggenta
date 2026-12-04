@@ -1,3 +1,4 @@
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { DatabaseMigration } from './types';
 import { executeStatements } from './types';
 
@@ -122,16 +123,9 @@ const upStatements = [
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id_empresa)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-  `CREATE INDEX IF NOT EXISTS idx_aux_produtos_cores_search ON aux_produtos_cores (id_empresa, cor, id_produto)`,
-  `INSERT IGNORE INTO aux_grupos_permissoes (id_empresa, grupo, permissao)
-   SELECT DISTINCT id_empresa, grupo, 'search.manage' FROM aux_grupos_permissoes WHERE grupo = 'admin'`,
-  `INSERT IGNORE INTO aux_grupos_permissoes (id_empresa, grupo, permissao)
-   SELECT DISTINCT id_empresa, grupo, 'search.debug' FROM aux_grupos_permissoes WHERE grupo = 'admin'`,
 ];
 
 const downStatements = [
-  `DELETE FROM aux_grupos_permissoes WHERE grupo = 'admin' AND permissao IN ('search.manage','search.debug')`,
-  `DROP INDEX IF EXISTS idx_aux_produtos_cores_search ON aux_produtos_cores`,
   `DROP TABLE IF EXISTS search_catalog_versions`,
   `DROP TABLE IF EXISTS product_search_popularity`,
   `DROP TABLE IF EXISTS product_search_documents`,
@@ -143,9 +137,51 @@ const downStatements = [
   `DROP TABLE IF EXISTS search_attribute_definitions`,
 ];
 
+const tableExists = async (connection: PoolConnection, table: string): Promise<boolean> => {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    'SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1',
+    [table]
+  );
+  return rows.length > 0;
+};
+
+const colorIndexExists = async (connection: PoolConnection): Promise<boolean> => {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    'SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? LIMIT 1',
+    ['aux_produtos_cores', 'idx_aux_produtos_cores_search']
+  );
+  return rows.length > 0;
+};
+
+const up = async (connection: PoolConnection): Promise<void> => {
+  await executeStatements(connection, upStatements);
+  if (await tableExists(connection, 'aux_produtos_cores') && !(await colorIndexExists(connection))) {
+    await connection.execute('CREATE INDEX idx_aux_produtos_cores_search ON aux_produtos_cores (id_empresa, cor, id_produto)');
+  }
+  if (await tableExists(connection, 'aux_grupos_permissoes')) {
+    for (const permission of ['search.manage', 'search.debug']) {
+      await connection.execute(
+        `INSERT IGNORE INTO aux_grupos_permissoes (id_empresa, grupo, permissao)
+         SELECT DISTINCT id_empresa, grupo, ? FROM aux_grupos_permissoes WHERE grupo = 'admin'`,
+        [permission]
+      );
+    }
+  }
+};
+
+const down = async (connection: PoolConnection): Promise<void> => {
+  if (await tableExists(connection, 'aux_grupos_permissoes')) {
+    await connection.execute("DELETE FROM aux_grupos_permissoes WHERE grupo = 'admin' AND permissao IN ('search.manage','search.debug')");
+  }
+  if (await tableExists(connection, 'aux_produtos_cores') && await colorIndexExists(connection)) {
+    await connection.execute('DROP INDEX idx_aux_produtos_cores_search ON aux_produtos_cores');
+  }
+  await executeStatements(connection, downStatements);
+};
+
 export const searchCoreMigration: DatabaseMigration = {
   id: '001-search-core',
   description: 'Estruturas de catalogacao manual, documentos e dicionario de busca',
-  up: (connection) => executeStatements(connection, upStatements),
-  down: (connection) => executeStatements(connection, downStatements),
+  up,
+  down,
 };

@@ -1,7 +1,7 @@
-type RedisCommandResponse<T = unknown> = {
-  result?: T;
-  error?: string;
-};
+import crypto from 'crypto';
+import { createClient } from 'redis';
+
+type RedisCommandResponse<T = unknown> = { result?: T };
 
 const CACHE_PREFIX = 'site-mag';
 const inFlight = new Map<string, Promise<unknown>>();
@@ -26,14 +26,34 @@ const knownNamespaces = [
   'landing-pages',
 ] as const;
 
-const getRedisConfig = (): { url?: string; token?: string } => ({
-  url: process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, ''),
-  token: process.env.UPSTASH_REDIS_REST_TOKEN,
-});
+const getRedisUrl = (): string => process.env.REDIS_URL?.trim() || '';
+const isEnabled = (): boolean => Boolean(getRedisUrl());
+type RedisClient = ReturnType<typeof createClient>;
+let clientPromise: Promise<RedisClient> | null = null;
 
-const isEnabled = (): boolean => {
-  const { url, token } = getRedisConfig();
-  return Boolean(url && token);
+const getRedisClient = (): Promise<RedisClient> => {
+  if (!clientPromise) {
+    const client = createClient({
+      url: getRedisUrl(),
+      socket: {
+        connectTimeout: 3000,
+        reconnectStrategy: (retries) => retries < 2 ? Math.min(100 * 2 ** retries, 500) : false,
+      },
+    });
+    client.on('error', () => undefined);
+    clientPromise = client.connect().then(() => client).catch((error: unknown) => {
+      clientPromise = null;
+      client.destroy();
+      throw error;
+    });
+  }
+  return clientPromise;
+};
+
+const safeErrorMessage = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error);
+  const url = getRedisUrl();
+  return url ? message.split(url).join('[REDACTED_REDIS_URL]') : message;
 };
 
 const normalizePart = (value: string): string =>
@@ -169,7 +189,7 @@ export class CacheService {
     } catch (error) {
       console.warn('[CacheService] invalidate failed', {
         namespace,
-        message: error instanceof Error ? error.message : String(error),
+        message: safeErrorMessage(error),
       });
     }
   }
@@ -185,7 +205,7 @@ export class CacheService {
     } catch (error) {
       console.warn('[CacheService] get failed', {
         key,
-        message: error instanceof Error ? error.message : String(error),
+        message: safeErrorMessage(error),
       });
       return { found: false };
     }
@@ -200,7 +220,7 @@ export class CacheService {
     } catch (error) {
       console.warn('[CacheService] set failed', {
         key,
-        message: error instanceof Error ? error.message : String(error),
+        message: safeErrorMessage(error),
       });
     }
   }
@@ -212,7 +232,7 @@ export class CacheService {
       return response.result === 'OK' ? token : null;
     } catch (error) {
       console.warn('[CacheService] lock failed; degrading to database', {
-        message: error instanceof Error ? error.message : String(error),
+        message: safeErrorMessage(error),
       });
       return crypto.randomUUID();
     }
@@ -233,30 +253,10 @@ export class CacheService {
   }
 
   private static async command<T>(command: string[]): Promise<RedisCommandResponse<T>> {
-    const { url, token } = getRedisConfig();
-    if (!url || !token) {
+    if (!isEnabled()) {
       return {};
     }
-
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(command),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Upstash responded with ${response.status}`);
-    }
-
-    const body = (await response.json()) as RedisCommandResponse<T>;
-    if (body.error) {
-      throw new Error(body.error);
-    }
-
-    return body;
+    const client = await getRedisClient();
+    return { result: await client.sendCommand(command) as T };
   }
 }
-import crypto from 'crypto';

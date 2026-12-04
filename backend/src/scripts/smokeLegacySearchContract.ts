@@ -5,8 +5,7 @@ import { SearchAnalyticsService } from '@search/SearchAnalyticsService';
 import { ProductSearchService } from '@search/ProductSearchService';
 
 const run = async (): Promise<void> => {
-  process.env.UPSTASH_REDIS_REST_URL = '';
-  process.env.UPSTASH_REDIS_REST_TOKEN = '';
+  process.env.REDIS_URL = '';
   SearchAnalyticsService.enqueue = () => {};
   const empresaId = Number(
     process.argv[2] || process.env.SEARCH_PUBLIC_DEFAULT_EMPRESA_ID || process.env.SITE_API_EMPRESA_ID || 1,

@@ -32,8 +32,7 @@ const run = async (): Promise<void> => {
   if (!Number.isInteger(empresaId) || empresaId <= 0)
     throw new Error('Informe o tenant: npm run search:golden -- <empresaId>');
   // Validation must not write analytics or remote cache.
-  process.env.UPSTASH_REDIS_REST_URL = '';
-  process.env.UPSTASH_REDIS_REST_TOKEN = '';
+  process.env.REDIS_URL = '';
   SearchAnalyticsService.enqueue = () => {};
   await SearchDictionaryService.assertCatalogReady(empresaId);
   const rows: GoldenRow[] = [];

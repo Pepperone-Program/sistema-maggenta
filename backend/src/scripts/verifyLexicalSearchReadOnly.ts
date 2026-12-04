@@ -10,8 +10,7 @@ import { SearchCacheService } from '@search/SearchCacheService';
 
 // Only SELECT statements. No analytics, Redis writes, migrations or fixture writes.
 const run = async () => {
-  process.env.UPSTASH_REDIS_REST_URL = '';
-  process.env.UPSTASH_REDIS_REST_TOKEN = '';
+  process.env.REDIS_URL = '';
   const tenant = Number(process.argv[2] || 1);
   await SearchDictionaryService.assertCatalogReady(tenant);
   const settings = await queryWithoutRetry(

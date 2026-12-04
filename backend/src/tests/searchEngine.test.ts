@@ -232,8 +232,7 @@ assert.equal(
 );
 
 const verifyService = async () => {
-  process.env.UPSTASH_REDIS_REST_URL = '';
-  process.env.UPSTASH_REDIS_REST_TOKEN = '';
+  process.env.REDIS_URL = '';
   const originals = {
     exact: ProdutoModel.findByExactCodeForSite,
     supplierCode: ProdutoModel.findByExactSupplierCodeForSite,

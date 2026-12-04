@@ -53,7 +53,7 @@ const getRedisClient = (): Promise<RedisClient> => {
 const safeErrorMessage = (error: unknown): string => {
   const message = error instanceof Error ? error.message : String(error);
   const url = getRedisUrl();
-  return url ? message.replaceAll(url, '[REDACTED_REDIS_URL]') : message;
+  return url ? message.split(url).join('[REDACTED_REDIS_URL]') : message;
 };
 
 const normalizePart = (value: string): string =>
